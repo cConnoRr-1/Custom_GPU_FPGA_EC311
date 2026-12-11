@@ -1,10 +1,79 @@
-# Artix-7 FPGA GPU
+# QUASAR — Custom FPGA GPU for EC 311
 
-A programmable four-lane vertex processor with a fixed-function triangle rasterizer and VGA scanout. The power-on demo shades a colored 3D cube from model-space vertices. The host can replace the program, geometry, and uniforms over UART or a synchronous word bus.
+**3 Muxeteers** · Jacob Tessema, Connor, and Luke Simon
 
-The Doom extension and its two Nexys A7 targets are documented in [DOOM.md](DOOM.md).
+**Hardware** · Digilent Nexys A7-100T (Artix-7 XC7A100T), 100 MHz core clock
 
-## Quick start
+[GitHub repository](https://github.com/cConnoRr-1/Custom_GPU_FPGA_EC311) · [Keynote slides](QUASAR-EC311-Keynote.pptx)
+
+QUASAR is a graphics processor built in Verilog. It can draw a rotating cube, render interactive 3D scenes such as Drone Range, and accelerate Freedoom drawing commands. In Freedoom mode, the Windows PC runs the game and sends drawing commands over USB-UART. The FPGA determines pixel coverage, samples textures, applies lighting, and sends the picture to a VGA monitor.
+
+## Key features
+
+- **Programmable vertex processing.** Four 32-bit SIMD lanes run one shared instruction on four different vertices. The shader uses Q16.16 fixed-point math, and primitive assembly groups every three exported vertices into one triangle.
+- **Shared triangle rasterizer.** The hardware tests three triangle edges to determine which pixels to draw. Ordinary 3D scenes use a depth buffer. Freedoom wall and sprite columns and floor and ceiling spans become pairs of triangles and follow the game engine’s draw order.
+- **Two render resolutions.** The 160×120 and 320×240 targets both output 640×480 VGA at about 60 Hz. Double buffering swaps completed pictures at vertical blank and fixed the disappearing rows seen during early testing.
+- **On-screen FPS.** The top-right counter updates about once per second and counts newly presented frames. An old frame that VGA keeps displaying contributes zero.
+- **Host loading.** The host can upload shaders, vertices, and shared parameters over UART. Freedoom uses the included Windows launcher.
+
+## Results
+
+- The **320×240 Freedoom bitstream** in this repository passed Vivado 2024.1 routed timing at 100 MHz. Worst setup slack was **+0.530 ns** and worst hold slack was **+0.027 ns**.
+- The shared rasterizer matched **22 captured Freedoom frames pixel for pixel** across both render resolutions in simulation, with **52,674 triangles** processed. After the final framebuffer write timing change, a repeat check matched **16 frames** across the two resolutions.
+- The FPGA simulation verified the FPS counter, VGA output, frame swaps, and the Doom UART path at both resolutions. These tests establish correct rendering for the captured frames. Gameplay FPS varies with scene and serial traffic.
+
+## Quick start on Windows
+
+### 1. Get the project and game data
+
+Clone the repository to your Desktop from PowerShell. You can also use **Code → Download ZIP**, extract it, and name the extracted folder `Custom_GPU_FPGA_EC311`.
+
+```powershell
+cd "$env:USERPROFILE\Desktop"
+git clone https://github.com/cConnoRr-1/Custom_GPU_FPGA_EC311.git
+```
+
+Download **Freedoom Phase 1+2**, extract it, and copy `freedoom1.wad` or `freedoom2.wad` into the project's `doom` folder, beside `doom-fpga.exe`. [Official Freedoom download](https://freedoom.github.io/download.html)
+
+Connect the Nexys A7-100T **PROG/UART** USB port to the PC and its **VGA** port to a monitor. In Windows Device Manager, check **Ports (COM & LPT)** for the board’s COM port. The example below uses `COM5`.
+
+### 2. Program the board in Vivado
+
+**Use the included bitstream.** The [320×240 bitstream](build/vivado_320x240_doom_triangles/gpu_nexys_a7.bit) is ready to program. In Vivado, open **Hardware Manager → Open Target → Auto Connect**. Select the Artix-7 device, choose **Program Device**, and select the bitstream.
+
+**Rebuild from source.** Open a fresh Vivado session with Artix-7 device support and paste this into the **Tcl Console**.
+
+```tcl
+cd [file join $::env(USERPROFILE) Desktop Custom_GPU_FPGA_EC311]
+source vivado/build_nexys_a7_doom_triangles_320x240.tcl
+```
+
+For **160×120**, use `source vivado/build_nexys_a7_doom_triangles.tcl` after the same `cd`. The 320×240 output is `build/vivado_320x240_doom_triangles/gpu_nexys_a7.bit`. The 160×120 output is `build/vivado_doom_triangles/gpu_nexys_a7.bit`. After a successful build, program the generated file through Hardware Manager.
+
+### 3. Start Freedoom
+
+Close any serial monitor or other program using the COM port. Press and release **CPU RESET** on the board. Open PowerShell and run the launcher.
+
+```powershell
+cd "$env:USERPROFILE\Desktop\Custom_GPU_FPGA_EC311"
+.\doom\doom-fpga.exe -fpga COM5 -iwad .\doom\freedoom1.wad
+```
+
+Replace `COM5` with your board’s port. To play Phase 2, change the filename to `freedoom2.wad`. Keep the Windows control window focused for keyboard input and watch the VGA monitor for the picture and FPS counter. The Windows launcher runs without Python.
+
+For a first render without Freedoom, run `source vivado/build_nexys_a7.tcl` from the same project folder, program `build/vivado/gpu_nexys_a7.bit`, and press **CPU RESET** to show the cube.
+
+## More documentation
+
+- [Shared rasterizer, FPS display, and 2 Mbaud serial fallback](DOOM-TRIANGLES.md)
+- [Freedoom controls and host protocol](DOOM.md)
+- [Instruction set and memory map](ISA.md)
+- [Simulation and verification](VERIFICATION.md)
+
+<details>
+<summary>Detailed RTL reference and additional build targets</summary>
+
+## Run the RTL tests
 
 Run from the project directory with Python 3, Make, and Icarus Verilog (`iverilog` and `vvp`).
 
@@ -35,18 +104,17 @@ The checked-in hex files contain one word per line with no byte swap. Use `make 
 
 With a 100 MHz input clock the default scanout uses a 25 MHz enable, 800 clocks per line and 525 lines per frame, for about 59.52 Hz. Syncs are active-low. A completed frame becomes visible at the start of vertical blank. The display holds the last completed frame while the GPU clears and draws into the other buffer. A draw fault retains the previous visible frame.
 
-Input and output coordinates use signed Q16.16. The rasterizer floors screen coordinates to integer samples. Its guard band is `[-1024, 1024)` in actual render pixels, or `[-512, 512)` in virtual shader units on the 320×240 target. It discards triangles outside that guard band, with zero area after snapping, or with any nonpositive reciprocal depth. The bounding box is viewport-clipped. The shader or host must handle triangles that cross the supported camera-space depth range if they need to remain visible. Subpixel coverage, homogeneous clipping, textures, fragment programs, blending, and game compatibility are outside the demonstrated feature set.
+Input and output coordinates use signed Q16.16. The rasterizer floors screen coordinates to integer samples. Its guard band is `[-1024, 1024)` in actual render pixels, or `[-512, 512)` in virtual shader units on the 320×240 target. It discards triangles outside that guard band, with zero area after snapping, or with any nonpositive reciprocal depth. The bounding box is viewport-clipped. The shader or host must handle triangles that cross the supported camera-space depth range if they need to remain visible. The base triangle path uses flat color. The Freedoom extension supplies textured screen strips through its own path. The design has no general-purpose fragment shader or blending.
 
 The reciprocal LUT accepts `1 <= z < 8`. For `i = floor(32*z)` the unscaled table value is `floor(2^21/i)`, encoded as Q16.16. Outside the input range the instruction returns zero. The rasterizer saturates positive exported depth to 65,535, then interpolates with 12 extra fractional bits. Cleared depth is zero. Higher depth wins and equal depth keeps the earlier fragment. The first vertex supplies flat triangle color.
 
 ## Build for a Nexys A7
 
 In a fresh Vivado window, open the **Tcl Console** and change into the
-extracted folder that contains this README. On a Windows machine with the
-project saved in `aabatt` on the Desktop:
+extracted folder that contains this README. The example assumes the repository was cloned to the Desktop.
 
 ```tcl
-cd [file join $::env(USERPROFILE) Desktop aabatt]
+cd [file join $::env(USERPROFILE) Desktop Custom_GPU_FPGA_EC311]
 source vivado/build_nexys_a7.tcl
 ```
 
@@ -89,8 +157,7 @@ fit single block RAMs and do not use the dedicated RAM cascade. The
 320×240 fragment path registers grouped depth reads and the depth test
 before writing the target banks. The rasterizer spaces samples four clocks
 apart so a new read can see the previous write. The frame waits for the
-last fragment write before it can be presented. This revision still needs
-an actual Vivado route to confirm 100 MHz timing. The 320×240 build is for the 100T board.
+last fragment write before it can be presented. See the results above for the separately built Freedoom bitstream. The 320×240 build is for the 100T board.
 The regular Nexys build remains the 160×120 target.
 
 ### First-render build at 50 MHz
@@ -127,7 +194,7 @@ vivado -mode batch -source vivado/build.tcl \
 
 The last arguments are input clock MHz, pixel clock divider (at least 2), and UART clocks per bit. Defaults are 100, 4, and 868 for roughly 115200 baud. For another oscillator, select dividers that preserve the video and UART rates or supply the core with a suitable clock. A compatible monitor must accept the selected pixel rate. Use the reports under `build/vivado/` to examine routed timing, unconstrained paths, resource fit, and DRCs before programming `gpu_board.bit` via Vivado Hardware Manager. Review the external I/O constraints for the target board.
 
-The `gpu_board` wrapper enables the cube demo by default. FPGA configuration seeds the shader and vertex RAMs. Reset restores the default registers and 36-vertex count and starts a draw using the current RAM contents. Reconfigure the FPGA or upload the supplied demo files to restore the cube after replacing its program or geometry. With `BOOT_DEMO=0` the GPU clears to the background on reset and waits for an upload. The physical UART, VGA output, pinout, Vivado implementation, and target clock timing need verification on the chosen board.
+The `gpu_board` wrapper enables the cube demo by default. FPGA configuration seeds the shader and vertex RAMs. Reset restores the default registers and 36-vertex count and starts a draw using the current RAM contents. Reconfigure the FPGA or upload the supplied demo files to restore the cube after replacing its program or geometry. With `BOOT_DEMO=0` the GPU clears to the background on reset and waits for an upload. For a different board, verify the physical UART, VGA pinout, and routed timing on that target.
 
 ## Upload a runtime program
 
@@ -153,3 +220,5 @@ python3 tools/load.py /dev/ttyUSB0 demo/cube_shader.hex demo/cube_vertices.hex 3
 ```
 
 See [ISA and host protocol](ISA.md) for instruction encodings, synchronous bus timing, UART framing, and memory layout. See [Verification](VERIFICATION.md) for the checks actually run on this release.
+
+</details>
