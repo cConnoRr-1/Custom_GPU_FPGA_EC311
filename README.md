@@ -8,6 +8,9 @@
 
 Quasar Custom GPU Demo Video: https://youtu.be/eDSxI__c8MY
 
+[![Watch the video](https://youtu.be/eDSxI__c8MY))](https://youtube.com)
+
+
 QUASAR is a graphics processor built in Verilog. It can draw a rotating cube, render interactive 3D scenes such as Drone Range, and accelerate Freedoom drawing commands. In Freedoom mode, the Windows PC runs the game and sends drawing commands over USB-UART. The FPGA determines pixel coverage, samples textures, applies lighting, and sends the picture to a VGA monitor.
 
 ## Key features
