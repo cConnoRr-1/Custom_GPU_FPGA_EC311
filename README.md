@@ -4,7 +4,7 @@
 
 **Hardware** · Digilent Nexys A7-100T (Artix-7 XC7A100T), 100 MHz core clock
 
-[GitHub repository](https://github.com/cConnoRr-1/Custom_GPU_FPGA_EC311) · [Keynote slides](QUASAR-EC311-Keynote.pptx)
+[GitHub repository](https://github.com/cConnoRr-1/Custom_GPU_FPGA_EC311) · [Keynote slides](QUASAR-Keynote_EC311.pptx)
 
 Quasar Custom GPU Demo Video: https://youtu.be/eDSxI__c8MY
 
