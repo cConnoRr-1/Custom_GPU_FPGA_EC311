@@ -1,6 +1,6 @@
 # QUASAR — Custom FPGA GPU for EC 311
 
-**3 Muxeteers** · Jacob Tessema, Connor, and Luke Simon
+**3 Muxeteers** · Connor Ariunbat, Jacob Tessema, and Luke Simon
 
 **Hardware** · Digilent Nexys A7-100T (Artix-7 XC7A100T), 100 MHz core clock
 
